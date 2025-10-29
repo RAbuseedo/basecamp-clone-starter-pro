@@ -1,25 +1,47 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server"
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 
-// Default Next.js middleware to allow all requests
-export function middleware(request: NextRequest) {
+// Define protected routes that require authentication
+const isProtectedRoute = createRouteMatcher([
+  '/app(.*)',
+  '/projects(.*)',
+  '/dashboard(.*)',
+])
+
+// Define public routes that don't require authentication
+const isPublicRoute = createRouteMatcher([
+  '/',
+  '/sign-in(.*)',
+  '/sign-up(.*)',
+  '/api/webhooks(.*)',
+])
+
+export default clerkMiddleware((auth, req) => {
+  const { userId, orgId } = auth()
+
+  // If user is not authenticated and trying to access protected route
+  if (!userId && isProtectedRoute(req)) {
+    const signInUrl = new URL('/sign-in', req.url)
+    signInUrl.searchParams.set('redirect_url', req.url)
+    return NextResponse.redirect(signInUrl)
+  }
+
+  // If user is authenticated but hasn't selected an organization for protected routes
+  if (userId && !orgId && isProtectedRoute(req) && !req.url.includes('/select-org')) {
+    const selectOrgUrl = new URL('/select-org', req.url)
+    selectOrgUrl.searchParams.set('redirect_url', req.url)
+    return NextResponse.redirect(selectOrgUrl)
+  }
+
+  // If user is trying to access auth pages while already authenticated
+  if (userId && (req.url.includes('/sign-in') || req.url.includes('/sign-up'))) {
+    // Redirect to dashboard if they have an org, otherwise to org selection
+    const redirectUrl = orgId ? '/app' : '/select-org'
+    return NextResponse.redirect(new URL(redirectUrl, req.url))
+  }
+
   return NextResponse.next()
-}
-
-/**
- * Uncomment the following code to enable authentication with Clerk
- */
-
-// const isProtectedRoute = createRouteMatcher(['/protected'])
-
-// export default clerkMiddleware(async (auth, req) => {
-//     if (isProtectedRoute(req)) {
-//       // Handle protected routes check here
-//       return NextResponse.redirect(req.nextUrl.origin)
-//     }
-
-//     return NextResponse.next()
-// })  
+})
 
 export const config = {
   matcher: [
